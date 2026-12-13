@@ -6,6 +6,49 @@ defmodule Torus.HybridTest do
 
   defp rrf(rank, k \\ 60, weight \\ 1.0), do: weight * (1.0 / (k + rank))
 
+  describe "hybrid/4 - partial embedding coverage" do
+    setup do
+      vector = Pgvector.new([1.0, 0.0, 0.0])
+      insert_post!(title: "near", embedding: vector)
+      insert_post!(title: "far", embedding: Pgvector.new([0.0, 0.0, 1.0]))
+      insert_post!(title: "wand")
+      for index <- 1..7, do: insert_post!(title: "filler #{index}")
+
+      %{vector: vector}
+    end
+
+    test "a missing embedding contributes no semantic rank", %{vector: vector} do
+      scores =
+        Post
+        |> Torus.hybrid([p],
+          full_text: {p.title, "wand"},
+          semantic: {p.embedding, vector, limit: 10}
+        )
+        |> select([p, torus_hybrid: fused], {p.title, fused.score})
+        |> Repo.all()
+        |> Map.new()
+
+      assert_in_delta scores["wand"], rrf(1), 1.0e-12
+      assert map_size(scores) == 3
+      assert_in_delta scores["near"], rrf(1), 1.0e-12
+      assert_in_delta scores["far"], rrf(2), 1.0e-12
+    end
+
+    test "semantic pre_filter uses the bound cutoff on each call", %{vector: vector} do
+      search = fn cutoff ->
+        Post
+        |> Torus.hybrid([p],
+          semantic: {p.embedding, vector, distance: :cosine_distance, pre_filter: ^cutoff}
+        )
+        |> select([p], p.title)
+        |> Repo.all()
+      end
+
+      assert search.(1.5) == ["near", "far"]
+      assert search.(1.0) == ["near"]
+    end
+  end
+
   describe "hybrid/4 - fusion" do
     setup do
       insert_post!(title: "hogwarts wand", body: "A wand chooses the wizard.")
