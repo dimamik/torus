@@ -89,8 +89,8 @@ defmodule Torus.Search.Semantic do
     pre_filter = Keyword.get(opts, :pre_filter, :none)
 
     raise_if(
-      pre_filter != :none and not is_float(pre_filter),
-      "The `pre_filter` option in hybrid branches must be a literal float."
+      pre_filter != :none and not is_float(pre_filter) and not match?({:^, _, [_]}, pre_filter),
+      "The `pre_filter` option in hybrid branches must be a literal float or a pinned value."
     )
 
     rank =
@@ -98,8 +98,13 @@ defmodule Torus.Search.Semantic do
         operator(unquote(qualifier), unquote(operator), ^unquote(vector_term))
       end
 
-    filters =
-      if is_float(pre_filter) do
+    has_embedding =
+      quote do
+        dynamic([unquote_splicing(bindings)], not is_nil(unquote(qualifier)))
+      end
+
+    distance_filters =
+      if pre_filter != :none do
         [
           quote do
             dynamic(
@@ -123,7 +128,7 @@ defmodule Torus.Search.Semantic do
         end
       end
 
-    {filters, :asc, rank, [prelude]}
+    {[has_embedding | distance_filters], :asc, rank, [prelude]}
   end
 
   def to_vectors(terms, opts \\ []) do
