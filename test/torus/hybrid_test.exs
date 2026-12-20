@@ -34,11 +34,11 @@ defmodule Torus.HybridTest do
       assert_in_delta scores["far"], rrf(2), 1.0e-12
     end
 
-    test "semantic pre_filter uses the bound cutoff on each call", %{vector: vector} do
+    test "semantic pre_filter takes a runtime cutoff", %{vector: vector} do
       search = fn cutoff ->
         Post
         |> Torus.hybrid([p],
-          semantic: {p.embedding, vector, distance: :cosine_distance, pre_filter: ^cutoff}
+          semantic: {p.embedding, vector, distance: :cosine_distance, pre_filter: cutoff}
         )
         |> select([p], p.title)
         |> Repo.all()
@@ -46,6 +46,8 @@ defmodule Torus.HybridTest do
 
       assert search.(1.5) == ["near", "far"]
       assert search.(1.0) == ["near"]
+      assert search.(1) == ["near"]
+      assert_raise RuntimeError, ~r/must be a number, got: nil/, fn -> search.(nil) end
     end
   end
 
@@ -530,16 +532,16 @@ defmodule Torus.HybridTest do
       end
     end
 
-    test "raises on a non-float semantic pre_filter" do
+    test "raises on a non-numeric semantic pre_filter" do
       code = """
       import Ecto.Query
       import Torus
       alias TorusTest.Post
 
-      Post |> Torus.hybrid([p], semantic: {p.embedding, "vector", pre_filter: 1})
+      Post |> Torus.hybrid([p], semantic: {p.embedding, "vector", pre_filter: "0.5"})
       """
 
-      assert_raise RuntimeError, ~r/must be a literal float/, fn ->
+      assert_raise RuntimeError, ~r/must be a number, got: "0.5"/, fn ->
         Code.eval_string(code, [], __ENV__)
       end
     end

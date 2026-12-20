@@ -97,6 +97,8 @@ Each branch is an independent subquery, so index each one exactly as you would t
 - `semantic` - HNSW or IVFFlat index on the vector column (see `Torus.semantic/5` docs)
 - `bm25` - BM25 index (see `Torus.bm25/5` docs)
 
-By default, `similarity` ranks every row the base query allows. `semantic` skips rows with `NULL` embeddings, but other branches can still rank them. To rank only vectors closer than a given distance, pass a literal float (`pre_filter: 0.5`) or a bound value (`pre_filter: ^cutoff`) to the semantic branch.
+A branch without a filter ranks every row the base query allows. `similarity` and `semantic` branches don't drop weak matches by default - on large tables either pre-filter the base query or use the branch's `pre_filter` option. For `semantic`, `pre_filter` keeps only vectors closer than the given distance, and can be set at runtime, e.g. `pre_filter: cutoff`.
+
+`semantic` skips rows with `NULL` embeddings, but other branches can still rank them.
 
 To inspect the generated SQL, pipe the fused query into `Torus.QueryInspector.tap_substituted_sql/3`.
