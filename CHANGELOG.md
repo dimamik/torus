@@ -1,3 +1,13 @@
+# Unreleased
+
+## Improvements
+
+- `semantic` branches in `Torus.hybrid/4` now accept a runtime `:pre_filter`, as `pre_filter: cutoff` or `pre_filter: ^cutoff`.
+
+## Fixes
+
+- `semantic` branches in `Torus.hybrid/4` now skip rows with `NULL` embeddings. Before, those rows could still earn a semantic score. Hybrid searches may return fewer rows or rank them differently if some embeddings are missing.
+
 # v0.7.0
 
 ## New 🔥

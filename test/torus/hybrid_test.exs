@@ -6,6 +6,66 @@ defmodule Torus.HybridTest do
 
   defp rrf(rank, k \\ 60, weight \\ 1.0), do: weight * (1.0 / (k + rank))
 
+  describe "hybrid/4 - partial embedding coverage" do
+    setup do
+      vector = Pgvector.new([1.0, 0.0, 0.0])
+      insert_post!(title: "near", embedding: vector)
+      insert_post!(title: "far", embedding: Pgvector.new([0.0, 0.0, 1.0]))
+      insert_post!(title: "wand")
+      for index <- 1..7, do: insert_post!(title: "filler #{index}")
+
+      %{vector: vector}
+    end
+
+    test "a missing embedding contributes no semantic rank", %{vector: vector} do
+      scores =
+        Post
+        |> Torus.hybrid([p],
+          full_text: {p.title, "wand"},
+          semantic: {p.embedding, vector, limit: 10}
+        )
+        |> select([p, torus_hybrid: fused], {p.title, fused.score})
+        |> Repo.all()
+        |> Map.new()
+
+      assert_in_delta scores["wand"], rrf(1), 1.0e-12
+      assert map_size(scores) == 3
+      assert_in_delta scores["near"], rrf(1), 1.0e-12
+      assert_in_delta scores["far"], rrf(2), 1.0e-12
+    end
+
+    test "semantic pre_filter takes a runtime cutoff", %{vector: vector} do
+      search = fn cutoff ->
+        Post
+        |> Torus.hybrid([p],
+          semantic: {p.embedding, vector, distance: :cosine_distance, pre_filter: cutoff}
+        )
+        |> select([p], p.title)
+        |> Repo.all()
+      end
+
+      assert search.(1.5) == ["near", "far"]
+      assert search.(1.0) == ["near"]
+      assert search.(1) == ["near"]
+      assert_raise RuntimeError, ~r/must be a number, got: nil/, fn -> search.(nil) end
+    end
+
+    test "semantic pre_filter accepts a pinned cutoff", %{vector: vector} do
+      search = fn cutoff ->
+        Post
+        |> Torus.hybrid([p],
+          semantic: {p.embedding, vector, distance: :cosine_distance, pre_filter: ^cutoff}
+        )
+        |> select([p], p.title)
+        |> Repo.all()
+      end
+
+      assert search.(1.5) == ["near", "far"]
+      assert search.(1.0) == ["near"]
+      assert_raise RuntimeError, ~r/must be a number, got: nil/, fn -> search.(nil) end
+    end
+  end
+
   describe "hybrid/4 - fusion" do
     setup do
       insert_post!(title: "hogwarts wand", body: "A wand chooses the wizard.")
@@ -487,16 +547,16 @@ defmodule Torus.HybridTest do
       end
     end
 
-    test "raises on a non-float semantic pre_filter" do
+    test "raises on a non-numeric semantic pre_filter" do
       code = """
       import Ecto.Query
       import Torus
       alias TorusTest.Post
 
-      Post |> Torus.hybrid([p], semantic: {p.embedding, "vector", pre_filter: 1})
+      Post |> Torus.hybrid([p], semantic: {p.embedding, "vector", pre_filter: "0.5"})
       """
 
-      assert_raise RuntimeError, ~r/must be a literal float/, fn ->
+      assert_raise RuntimeError, ~r/must be a number, got: "0.5"/, fn ->
         Code.eval_string(code, [], __ENV__)
       end
     end
