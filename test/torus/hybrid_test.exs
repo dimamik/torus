@@ -49,6 +49,21 @@ defmodule Torus.HybridTest do
       assert search.(1) == ["near"]
       assert_raise RuntimeError, ~r/must be a number, got: nil/, fn -> search.(nil) end
     end
+
+    test "semantic pre_filter accepts a pinned cutoff", %{vector: vector} do
+      search = fn cutoff ->
+        Post
+        |> Torus.hybrid([p],
+          semantic: {p.embedding, vector, distance: :cosine_distance, pre_filter: ^cutoff}
+        )
+        |> select([p], p.title)
+        |> Repo.all()
+      end
+
+      assert search.(1.5) == ["near", "far"]
+      assert search.(1.0) == ["near"]
+      assert_raise RuntimeError, ~r/must be a number, got: nil/, fn -> search.(nil) end
+    end
   end
 
   describe "hybrid/4 - fusion" do

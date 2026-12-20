@@ -86,7 +86,7 @@ defmodule Torus.Search.Semantic do
   def branch(bindings, qualifier, vector_term, opts) do
     distance = get_arg!(opts, :distance, :l2_distance, @distance_types)
     operator = Map.fetch!(@vector_operators_map, distance)
-    pre_filter = Keyword.get(opts, :pre_filter, :none)
+    pre_filter = opts |> Keyword.get(:pre_filter, :none) |> unpin()
 
     if pre_filter != :none and
          (is_atom(pre_filter) or is_binary(pre_filter) or is_list(pre_filter)) do
@@ -134,6 +134,9 @@ defmodule Torus.Search.Semantic do
 
     {[has_embedding | distance_filters], :asc, rank, [prelude]}
   end
+
+  defp unpin({:^, _meta, [value]}), do: value
+  defp unpin(value), do: value
 
   def validate_pre_filter!(pre_filter) when is_number(pre_filter), do: pre_filter
 

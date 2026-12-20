@@ -670,7 +670,7 @@ defmodule Torus do
   `similarity`/`bm25` branches filter empty terms out.
 
   `semantic` branches skip rows with a `NULL` embedding. Their `:pre_filter` can be any
-  number, including a runtime value (`pre_filter: cutoff`).
+  number, including a runtime value (`pre_filter: cutoff` or `pre_filter: ^cutoff`).
 
   ## Options
 

@@ -2,7 +2,7 @@
 
 ## Improvements
 
-- `semantic` branches in `Torus.hybrid/4` now accept a runtime `:pre_filter`, e.g. `pre_filter: cutoff`.
+- `semantic` branches in `Torus.hybrid/4` now accept a runtime `:pre_filter`, as `pre_filter: cutoff` or `pre_filter: ^cutoff`.
 
 ## Fixes
 
