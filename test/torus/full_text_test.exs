@@ -71,6 +71,7 @@ defmodule Torus.FullTextTest do
       assert ["magic is real", nil] =
                Post
                |> Torus.full_text([p], [p.title, p.body], "magic")
+               |> order_by([p], p.id)
                |> select([p], p.title)
                |> Repo.all()
     end
@@ -231,6 +232,7 @@ defmodule Torus.FullTextTest do
                  rank_weights: [:A, :A, :B],
                  order: :desc
                )
+               |> order_by([p], p.id)
                |> select([p], p.title)
                |> Repo.all()
 
@@ -300,6 +302,7 @@ defmodule Torus.FullTextTest do
                  rank_weights: [:A, :A, :B],
                  order: :desc
                )
+               |> order_by([p], p.id)
                |> select([p], p.title)
                |> Repo.all()
 
