@@ -49,6 +49,29 @@ defmodule Torus.QueryInspectorTest do
     assert %{rows: [["near"]]} = Repo.query!(sql)
   end
 
+  test "substituted_sql/2 - a term with quotes and placeholders runs as plain SQL" do
+    insert_posts!(["it's $1 off", "its $1 off", "it's off"])
+    term = "it's $1"
+
+    query =
+      Post
+      |> where([p], p.id > ^0)
+      |> Torus.ilike([p], p.title, term <> "%")
+      |> select([p], p.title)
+
+    assert %{rows: [["it's $1 off"]]} =
+             query |> Torus.QueryInspector.substituted_sql(Repo) |> Repo.query!()
+
+    assert ["it's $1 off"] = Repo.all(query)
+  end
+
+  test "substituted_sql/2 - leaves a literal placeholder without a param alone" do
+    query = Post |> where([p], p.title == fragment("'costs $5'") and p.id > ^0)
+
+    assert Torus.QueryInspector.substituted_sql(query, Repo) =~
+             ~s{= 'costs $5') AND (p0."id" > 0)}
+  end
+
   test "tap_sql/2 - prints SQL with params and returns the query" do
     id = 1
     query = Post |> where([p], p.id == ^id)

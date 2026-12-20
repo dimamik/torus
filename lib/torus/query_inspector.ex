@@ -77,12 +77,15 @@ defmodule Torus.QueryInspector do
           String.t()
   def substituted_sql(query, repo, kind \\ :all) do
     {raw_log, params} = SQL.to_sql(kind, repo, query)
+    params = List.to_tuple(params)
 
-    params
-    |> Enum.with_index()
-    |> Enum.reverse()
-    |> Enum.reduce(raw_log, fn {param, index}, acc ->
-      String.replace(acc, "$" <> to_string(index + 1), to_postgres_string(param))
+    # One pass, so a `$1` inside an already substituted value stays as it is
+    Regex.replace(~r/\$(\d+)/, raw_log, fn placeholder, position ->
+      index = String.to_integer(position) - 1
+
+      if index in 0..(tuple_size(params) - 1)//1,
+        do: params |> elem(index) |> to_postgres_string(),
+        else: placeholder
     end)
   end
 
@@ -98,7 +101,11 @@ defmodule Torus.QueryInspector do
     "'[#{vector |> Pgvector.to_list() |> Enum.join(",")}]'::vector"
   end
 
-  defp to_postgres_string(string) do
-    "'#{string}'"
+  defp to_postgres_string(string) when is_binary(string) do
+    "'#{String.replace(string, "'", "''")}'"
+  end
+
+  defp to_postgres_string(value) do
+    "'#{value}'"
   end
 end
