@@ -14,6 +14,7 @@ defmodule Torus.Search.Hybrid do
   }
 
   @branch_types Map.keys(@search_modules)
+  @index_ordered_types ~w(semantic bm25)a
 
   @unsupported_branch_options [
     order: "branches are always ranked best-first",
@@ -56,13 +57,16 @@ defmodule Torus.Search.Hybrid do
 
     wrapped_branches =
       for branch <- branches do
-        branch_query = branch_ast(branch, bindings, source)
+        top_rows = top_rows_ast(branch, bindings, source)
 
         quote do
-          from(branch_row in subquery(unquote(branch_query)),
+          from(top_row in subquery(unquote(top_rows)),
             select: %{
-              id: branch_row.id,
-              rank: branch_row.rank,
+              id: top_row.id,
+              rank:
+                over(row_number(),
+                  order_by: [{unquote(branch.direction), top_row.sort_value}, {:asc, top_row.id}]
+                ),
               weight: type(^unquote(branch.weight), :float)
             }
           )
@@ -184,6 +188,7 @@ defmodule Torus.Search.Hybrid do
     {weight, branch_opts} = Keyword.pop(branch_opts, :weight, 1.0)
     {branch_limit, branch_opts} = Keyword.pop(branch_opts, :limit, 20)
     {highlight, branch_opts} = Keyword.pop(branch_opts, :highlight)
+    {exact, branch_opts} = Keyword.pop(branch_opts, :exact, true)
 
     for {option, explanation} <- @unsupported_branch_options do
       raise_if(
@@ -198,23 +203,38 @@ defmodule Torus.Search.Hybrid do
         "semantic matches aren't lexical, so there is nothing to highlight."
     )
 
+    raise_if(
+      not is_boolean(exact),
+      "The `exact` option of a hybrid branch must be `true` or `false`."
+    )
+
     validate_weight!(weight)
     validate_limit!(branch_limit, "The `limit` of a hybrid branch")
 
     {filters, direction, rank, preludes} = module.branch(bindings, qualifiers, term, branch_opts)
 
+    # Ordered index scans (HNSW, IVFFlat, BM25) apply `where` filters after they stop
+    # reading, so a filtered branch can come back short. `+ 0` keeps Postgres from
+    # matching the sort to such an index.
+    rank = if exact, do: quote(do: fragment("(?) + 0", unquote(rank))), else: rank
+
     %{
       filters: filters,
-      direction: direction,
+      direction: if(direction == :desc, do: :desc_nulls_last, else: direction),
       rank: rank,
       preludes: preludes,
       weight: weight,
       limit: branch_limit,
+      # Before Postgres 17, an ordered index scan has to supply every sort key, so a
+      # branch that may read from one can't also break ties by primary key.
+      break_ties: exact or type not in @index_ordered_types,
       highlight: highlight && %{term: term, opts: Keyword.put(branch_opts, :highlight, highlight)}
     }
   end
 
-  defp branch_ast(branch, bindings, source) do
+  # The limit must apply before `row_number()`: a window function reads every row it
+  # ranks, so ranking in this query would stop Postgres from using a top-k index scan.
+  defp top_rows_ast(branch, bindings, source) do
     filtered =
       Enum.reduce(branch.filters, quote(do: torus_hybrid_branch_base), fn filter, acc ->
         quote do
@@ -222,24 +242,21 @@ defmodule Torus.Search.Hybrid do
         end
       end)
 
-    direction = if branch.direction == :desc, do: :desc_nulls_last, else: branch.direction
+    tie_break =
+      if branch.break_ties,
+        do: [quote(do: {:asc, field(unquote(source), ^torus_hybrid_primary_key)})],
+        else: []
 
     quote do
       unquote(filtered)
       |> select([unquote_splicing(bindings)], %{
         id: field(unquote(source), ^torus_hybrid_primary_key),
-        rank:
-          selected_as(
-            over(row_number(),
-              order_by: [
-                {unquote(direction), unquote(branch.rank)},
-                {:asc, field(unquote(source), ^torus_hybrid_primary_key)}
-              ]
-            ),
-            :rank
-          )
+        sort_value: selected_as(unquote(branch.rank), :sort_value)
       })
-      |> order_by(selected_as(:rank))
+      |> order_by([unquote_splicing(bindings)], [
+        {unquote(branch.direction), selected_as(:sort_value)},
+        unquote_splicing(tie_break)
+      ])
       |> limit(^unquote(branch.limit))
     end
   end

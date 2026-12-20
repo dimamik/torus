@@ -438,6 +438,65 @@ defmodule Torus.HybridTest do
     end
   end
 
+  describe "hybrid/4 - ordered index scans" do
+    setup do
+      Repo.query!("""
+      CREATE TEMP TABLE indexed_documents ON COMMIT DROP AS
+      SELECT id, ARRAY[id, id % 7, 1]::vector(3) AS embedding
+      FROM generate_series(1, 5000) AS id
+      """)
+
+      Repo.query!("""
+      CREATE INDEX indexed_documents_embedding_idx
+      ON indexed_documents USING hnsw (embedding vector_l2_ops)
+      """)
+
+      Repo.query!("ANALYZE indexed_documents")
+      Repo.query!("SET LOCAL random_page_cost = 1.1")
+
+      %{vector: Pgvector.new([1, 1, 1])}
+    end
+
+    test "a filtered branch stays exact by default", %{vector: vector} do
+      query =
+        from(d in "indexed_documents")
+        |> where([d], d.id > 2500)
+        |> Torus.hybrid([d], [semantic: {d.embedding, vector}], primary_key: :id)
+        |> select([d], d.id)
+
+      assert Repo.all(query) == Enum.to_list(2501..2520)
+
+      refute Torus.QueryInspector.explain_analyze(query, Repo) =~
+               "indexed_documents_embedding_idx"
+    end
+
+    test "exact: false reads the branch's top rows from the index", %{vector: vector} do
+      query =
+        from(d in "indexed_documents")
+        |> Torus.hybrid([d], [semantic: {d.embedding, vector, exact: false, limit: 5}],
+          primary_key: :id
+        )
+        |> select([d], d.id)
+
+      assert Torus.QueryInspector.explain_analyze(query, Repo) =~
+               "Index Scan using indexed_documents_embedding_idx"
+
+      # Before Postgres 17, a primary key tie-break here would rule out the index scan
+      {sql, _params} = Repo.to_sql(:all, query)
+      assert sql =~ ~s(ORDER BY "sort_value" LIMIT)
+    end
+
+    test "exact: false keeps the tie-break where no index can serve the branch" do
+      {sql, _params} =
+        Post
+        |> Torus.hybrid([p], similarity: {[p.title], "wand", exact: false})
+        |> select([p], p.id)
+        |> then(&Repo.to_sql(:all, &1))
+
+      assert sql =~ ~r/ORDER BY "sort_value" DESC NULLS LAST, \w+\."id" LIMIT/
+    end
+  end
+
   describe "hybrid/4 - errors" do
     test "raises on a runtime (non-literal) branch list" do
       code = """
@@ -539,6 +598,7 @@ defmodule Torus.HybridTest do
 
     test "raises on invalid literal branch options" do
       for {branch_options, message} <- [
+            {"exact: nil", ~r/`exact` option of a hybrid branch must be `true` or `false`/},
             {~s|weight: "2.0"|, ~r/`weight` of a hybrid branch must be a non-negative number/},
             {"weight: -1.0", ~r/`weight` of a hybrid branch must be a non-negative number/},
             {"limit: 0", ~r/`limit` of a hybrid branch must be a positive integer/},
