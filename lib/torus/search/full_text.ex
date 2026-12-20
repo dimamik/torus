@@ -133,7 +133,8 @@ defmodule Torus.Search.FullText do
       filter_type: filter_type,
       rank_normalization: rank_normalization,
       prefix_string: prefix_search_string(prefix_search),
-      weighted_columns: prepare_weights(qualifiers, stored, language, rank_weights, coalesce)
+      weighted_columns: prepare_weights(qualifiers, stored, language, rank_weights, coalesce),
+      rank_columns: rank_columns(qualifiers, stored, language, rank_weights)
     }
   end
 
@@ -247,11 +248,11 @@ defmodule Torus.Search.FullText do
       rank_function: rank_function,
       rank_normalization: rank_normalization,
       prefix_string: prefix_string,
-      weighted_columns: weighted_columns
+      rank_columns: rank_columns
     } = options
 
     order_string =
-      "#{rank_function}(#{weighted_columns}, (#{term_function}(#{language}, ?)#{prefix_string})::tsquery, #{rank_normalization})"
+      "#{rank_function}(#{rank_columns}, (#{term_function}(#{language}, ?)#{prefix_string})::tsquery, #{rank_normalization})"
 
     if prefix_search do
       # We need to handle empty strings for prefix search queries
@@ -296,6 +297,23 @@ defmodule Torus.Search.FullText do
       weight = Enum.fetch!(rank_weights, index)
       coalesce = if coalesce, do: "COALESCE(?, '')", else: "?"
       "setweight(#{coalesce}, '#{weight}')"
+    end)
+  end
+
+  # `||` with one NULL column makes the whole rank NULL, so a row that matches in
+  # another column would sort below every other match. The COALESCE goes around the
+  # tsvector, so columns of other types, such as jsonb, still work.
+  defp rank_columns([_qualifier] = qualifiers, stored, language, rank_weights) do
+    prepare_weights(qualifiers, stored, language, rank_weights, false)
+  end
+
+  defp rank_columns(qualifiers, stored, language, rank_weights) do
+    vector = if stored, do: "?", else: "to_tsvector(#{language}, ?)"
+
+    qualifiers
+    |> Enum.with_index()
+    |> Enum.map_join(" || ", fn {_qualifier, index} ->
+      "setweight(COALESCE(#{vector}, ''), '#{Enum.fetch!(rank_weights, index)}')"
     end)
   end
 

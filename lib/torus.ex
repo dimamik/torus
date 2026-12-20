@@ -365,7 +365,9 @@ defmodule Torus do
     term's matches in, e.g. `highlight: [title: p.title]`. See `highlight/3`.
     * `:coalesce` - when joining multiple columns via `filter_type: :concat`, wraps
     each column in a `COALESCE` function to handle NULL values. Only applies with
-    `filter_type: :concat` and more than one column - it is ignored otherwise.
+    `filter_type: :concat` and more than one column - it is ignored otherwise. With
+    more than one column, the rank treats a `NULL` column as empty, whatever this
+    option says.
       - `true` (default) - adds `COALESCE`
       - `false` - doesn't add `COALESCE` to the query. Choose this when you can
       guarantee that all columns are non-null.
