@@ -220,6 +220,7 @@ defmodule Torus.SimilarityTest do
       assert [nil, "foo", nil] =
                Post
                |> Torus.similarity([p], [p.title, p.body], term)
+               |> order_by([p], p.id)
                |> select([p], p.title)
                |> Repo.all()
     end
