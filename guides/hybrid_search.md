@@ -99,6 +99,6 @@ Each branch is an independent subquery, so index each one exactly as you would t
 
 A branch without a filter ranks every row the base query allows. `similarity` and `semantic` branches don't drop weak matches by default - on large tables either pre-filter the base query or use the branch's `pre_filter` option. For `semantic`, `pre_filter` keeps only vectors closer than the given distance, and can be set at runtime with `pre_filter: cutoff` or `pre_filter: ^cutoff`.
 
-`semantic` skips rows with `NULL` embeddings, but other branches can still rank them.
+`semantic` skips rows with `NULL` embeddings, and `similarity` and `bm25` skip rows where every searched column is `NULL`, because there is nothing to compare. Other branches can still rank those rows.
 
 To inspect the generated SQL, pipe the fused query into `Torus.QueryInspector.tap_substituted_sql/3`.

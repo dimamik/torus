@@ -203,6 +203,7 @@ defmodule Torus.HybridTest do
       assert sql =~ ~s|<@> 'search'|
       # An empty term must contribute no rows to the fusion
       assert sql =~ ~s|trim('search') <> ''|
+      assert sql =~ ~r/NOT \(\w+\."body" IS NULL\)/
     end
 
     test "semantic branch pre_filter excludes distant rows" do
@@ -371,17 +372,34 @@ defmodule Torus.HybridTest do
       assert ["hogwarts" | _rest] = results
     end
 
-    test "ranks rows with NULL search columns last" do
-      insert_post!(title: nil, body: "no title at all")
-      insert_post!(title: "hogwarts wand")
+    test "similarity skips rows where every searched column is NULL" do
+      insert_post!(title: nil, body: nil)
+      insert_post!(title: nil, body: "hogwarts castle")
+      insert_post!(title: "hogwarts wand", body: nil)
 
-      results =
-        Post
-        |> Torus.hybrid([p], similarity: {[p.title], "hogwarts"})
-        |> select([p], p.title)
-        |> Repo.all()
+      titles_and_bodies = fn query ->
+        query |> select([p], {p.title, p.body}) |> Repo.all()
+      end
 
-      assert ["hogwarts wand", nil] = results
+      assert [{"hogwarts wand", nil}] =
+               Post
+               |> Torus.hybrid([p], similarity: {[p.title], "hogwarts"})
+               |> titles_and_bodies.()
+
+      assert [{nil, "hogwarts castle"}, {"hogwarts wand", nil}] =
+               Post
+               |> Torus.hybrid([p], similarity: {[p.title, p.body], "hogwarts"})
+               |> titles_and_bodies.()
+    end
+
+    test "full_text keeps a matching row whose other searched column is NULL" do
+      insert_post!(title: "hogwarts wand", body: nil)
+
+      assert ["hogwarts wand"] =
+               Post
+               |> Torus.hybrid([p], full_text: {[p.title, p.body], "wand"})
+               |> select([p], p.title)
+               |> Repo.all()
     end
 
     test "ties within a branch rank deterministically by primary key" do
