@@ -94,6 +94,10 @@ defmodule Torus.QueryInspector do
     "#{number}"
   end
 
+  defp to_postgres_string(vector) when is_struct(vector, Pgvector) do
+    "'[#{vector |> Pgvector.to_list() |> Enum.join(",")}]'::vector"
+  end
+
   defp to_postgres_string(string) do
     "'#{string}'"
   end

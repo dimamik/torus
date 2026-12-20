@@ -20,6 +20,35 @@ defmodule Torus.QueryInspectorTest do
              |> Torus.QueryInspector.substituted_sql(Repo)
   end
 
+  test "substituted_sql/2 - a query with a vector runs as plain SQL" do
+    for {title, vector} <- [{"near", [1.0, 0.1, 0.0]}, {"far", [0.0, 0.0, 1.0]}] do
+      insert_post!(title: title, embedding: Pgvector.new(vector))
+    end
+
+    sql =
+      Post
+      |> Torus.hybrid([p], semantic: {p.embedding, Pgvector.new([1.0, 0.25, 0.0])})
+      |> select([p], p.title)
+      |> Torus.QueryInspector.substituted_sql(Repo)
+
+    assert sql =~ "<-> '[1.0,0.25,0.0]'::vector"
+    assert %{rows: [["near"], ["far"]]} = Repo.query!(sql)
+  end
+
+  test "substituted_sql/2 - a list of vectors runs as plain SQL" do
+    near = Pgvector.new([1.0, 0.1, 0.0])
+    insert_post!(title: "near", embedding: near)
+    insert_post!(title: "far", embedding: Pgvector.new([0.0, 0.0, 1.0]))
+
+    sql =
+      Post
+      |> where([p], p.embedding in ^[near])
+      |> select([p], p.title)
+      |> Torus.QueryInspector.substituted_sql(Repo)
+
+    assert %{rows: [["near"]]} = Repo.query!(sql)
+  end
+
   test "tap_sql/2 - prints SQL with params and returns the query" do
     id = 1
     query = Post |> where([p], p.id == ^id)
