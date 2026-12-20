@@ -25,6 +25,8 @@ defmodule Torus.Search.Semantic do
     distance_key = Keyword.get(opts, :distance_key, :none)
 
     # Validations
+    validate_literal_pre_filter!(pre_filter)
+
     if not is_atom(distance_key) do
       raise "The `distance_key` option must be an atom."
     end
@@ -46,7 +48,11 @@ defmodule Torus.Search.Semantic do
 
       unquote(query)
       |> apply_if(
-        is_float(unquote(pre_filter)),
+        unquote(
+          if pre_filter == :none,
+            do: false,
+            else: quote(do: unquote(__MODULE__).pre_filter?(unquote(pre_filter)))
+        ),
         fn query ->
           where(
             query,
@@ -54,7 +60,7 @@ defmodule Torus.Search.Semantic do
             operator(
               operator(unquote(qualifier), unquote(operator), ^unquote(vector_term)),
               unquote(order_operator),
-              unquote(pre_filter)
+              ^unquote(__MODULE__).validate_pre_filter!(unquote(pre_filter))
             )
           )
         end
@@ -86,12 +92,9 @@ defmodule Torus.Search.Semantic do
   def branch(bindings, qualifier, vector_term, opts) do
     distance = get_arg!(opts, :distance, :l2_distance, @distance_types)
     operator = Map.fetch!(@vector_operators_map, distance)
-    pre_filter = opts |> Keyword.get(:pre_filter, :none) |> unpin()
+    pre_filter = Keyword.get(opts, :pre_filter, :none)
 
-    if pre_filter != :none and
-         (is_atom(pre_filter) or is_binary(pre_filter) or is_list(pre_filter)) do
-      validate_pre_filter!(pre_filter)
-    end
+    validate_literal_pre_filter!(pre_filter)
 
     rank =
       quote do
@@ -135,13 +138,24 @@ defmodule Torus.Search.Semantic do
     {[has_embedding | distance_filters], :asc, rank, [prelude]}
   end
 
-  defp unpin({:^, _meta, [value]}), do: value
-  defp unpin(value), do: value
+  # A literal that can't be a number fails at compile time; any other expression is
+  # checked when the query runs.
+  defp validate_literal_pre_filter!(:none), do: :ok
+
+  defp validate_literal_pre_filter!(pre_filter)
+       when is_atom(pre_filter) or is_binary(pre_filter) or is_list(pre_filter) do
+    validate_pre_filter!(pre_filter)
+  end
+
+  defp validate_literal_pre_filter!(_pre_filter), do: :ok
+
+  def pre_filter?(:none), do: false
+  def pre_filter?(pre_filter), do: is_number(validate_pre_filter!(pre_filter))
 
   def validate_pre_filter!(pre_filter) when is_number(pre_filter), do: pre_filter
 
   def validate_pre_filter!(pre_filter) do
-    raise "The `pre_filter` option in semantic hybrid branches must be a number, " <>
+    raise "The `pre_filter` option of semantic search must be a number, " <>
             "got: #{inspect(pre_filter)}."
   end
 

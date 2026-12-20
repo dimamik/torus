@@ -9,6 +9,7 @@ defmodule Torus do
   import Ecto.Query, warn: false
 
   alias Torus.Search.BM25
+  alias Torus.Search.Common
   alias Torus.Search.FullText
   alias Torus.Search.Highlight
   alias Torus.Search.Hybrid
@@ -63,7 +64,13 @@ defmodule Torus do
   See `like/5` optimization section for more details.
   """
   defmacro ilike(query, bindings, qualifiers, term, opts \\ []) do
-    PatternMatch.ilike(query, bindings, qualifiers, term, opts)
+    PatternMatch.ilike(
+      query,
+      bindings,
+      qualifiers,
+      Common.unpin(term),
+      Common.unpin_options(opts)
+    )
   end
 
   @doc group: "Pattern matching"
@@ -128,7 +135,7 @@ defmodule Torus do
   details.
   """
   defmacro like(query, bindings, qualifiers, term, opts \\ []) do
-    PatternMatch.like(query, bindings, qualifiers, term, opts)
+    PatternMatch.like(query, bindings, qualifiers, Common.unpin(term), Common.unpin_options(opts))
   end
 
   @doc group: "Pattern matching"
@@ -155,7 +162,7 @@ defmodule Torus do
   """
   # TODO: Adjust the description when POSIX regex is added
   defmacro similar_to(query, bindings, qualifiers, term, _opts \\ []) do
-    PatternMatch.similar_to(query, bindings, qualifiers, term)
+    PatternMatch.similar_to(query, bindings, qualifiers, Common.unpin(term))
   end
 
   @doc group: "Pattern matching"
@@ -264,7 +271,13 @@ defmodule Torus do
   ```
   """
   defmacro similarity(query, bindings, qualifiers, term, opts \\ []) do
-    Similarity.similarity(query, bindings, qualifiers, term, opts)
+    Similarity.similarity(
+      query,
+      bindings,
+      qualifiers,
+      Common.unpin(term),
+      Common.unpin_options(opts)
+    )
   end
 
   # ----------------------------------------------------------------
@@ -382,7 +395,13 @@ defmodule Torus do
       ```
   """
   defmacro full_text(query, bindings, qualifiers, term, opts \\ []) do
-    FullText.full_text(query, bindings, qualifiers, term, opts)
+    FullText.full_text(
+      query,
+      bindings,
+      qualifiers,
+      Common.unpin(term),
+      Common.unpin_options(opts)
+    )
   end
 
   @doc false
@@ -502,7 +521,7 @@ defmodule Torus do
       ["H<b>ogwart</b>s Shocker"]
   """
   defmacro highlight(qualifier, term, opts \\ []) do
-    Highlight.highlight(qualifier, term, opts)
+    Highlight.highlight(qualifier, Common.unpin(term), Common.unpin_options(opts))
   end
 
   @doc group: "Full text"
@@ -634,7 +653,7 @@ defmodule Torus do
   - Post-filtering with `score_threshold` may return fewer results than LIMIT
   """
   defmacro bm25(query, bindings, qualifier, term, opts \\ []) do
-    BM25.bm25(query, bindings, qualifier, term, opts)
+    BM25.bm25(query, bindings, qualifier, Common.unpin(term), Common.unpin_options(opts))
   end
 
   @doc group: "Hybrid"
@@ -760,8 +779,8 @@ defmodule Torus do
       fragment(
         "substring(? similar ? escape ?)",
         unquote(string),
-        ^unquote(pattern),
-        ^unquote(escape_character)
+        ^unquote(Common.unpin(pattern)),
+        ^unquote(Common.unpin(escape_character))
       )
     end
   end
@@ -804,9 +823,11 @@ defmodule Torus do
       - `:asc` (default) - orders the results by distance in ascending order. 0 distance means that the vectors are the same, meaning the terms are equal. The closer the vectors - the more aligned are the terms.
       - `:desc` - orders the results by distance in descending order.
       - `:none` - doesn't apply ordering at all.
-    * `:pre_filter` - a positive float that is passed directly to the query to pre-filter the results.
+    * `:pre_filter` - a distance to pre-filter the results by.
       - `:none` (default) - no pre-filtering is done.
-      - `float` - pre-filters the results before applying the order. The results with vectors distance below the pre-filter value are returned.
+      - a number - pre-filters the results before applying the order: only vectors
+      closer than this distance are returned (farther ones with `order: :desc`). It
+      can be a runtime value, e.g. `pre_filter: cutoff`.
     * `:distance_key` - pass an atom to put the selected distance under in the result
     map. The distance is merged via `select_merge/3`, so the query needs to select a
     map **before** calling `semantic/5` (e.g. `select([p], %{title: p.title})`).
@@ -849,7 +870,13 @@ defmodule Torus do
           ```
   """
   defmacro semantic(query, bindings, qualifier, vector_term, opts \\ []) do
-    Semantic.semantic(query, bindings, qualifier, vector_term, opts)
+    Semantic.semantic(
+      query,
+      bindings,
+      qualifier,
+      Common.unpin(vector_term),
+      Common.unpin_options(opts)
+    )
   end
 
   @doc group: "Semantic"

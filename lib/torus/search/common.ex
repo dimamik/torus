@@ -27,6 +27,15 @@ defmodule Torus.Search.Common do
     order |> to_string() |> String.upcase()
   end
 
+  # The macros bind terms and runtime options as query parameters themselves, so a
+  # caller's `^` (natural inside Ecto queries) is stripped instead of rejected.
+  def unpin({:^, _meta, [value]}), do: value
+  def unpin(value), do: value
+
+  def unpin_options(opts) do
+    if Keyword.keyword?(opts), do: for({key, value} <- opts, do: {key, unpin(value)}), else: opts
+  end
+
   @doc false
   def apply_if(query, condition, query_fun) do
     if condition, do: query_fun.(query), else: query

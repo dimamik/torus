@@ -22,6 +22,7 @@ defmodule Torus.Search.Hybrid do
   ]
 
   def hybrid(query, bindings, searches, opts) do
+    opts = unpin_options(opts)
     k = Keyword.get(opts, :k, 60)
     final_limit = Keyword.get(opts, :limit, :none)
     score_key = Keyword.get(opts, :score_key, :none)
@@ -284,7 +285,7 @@ defmodule Torus.Search.Hybrid do
   defp literal_number({:-, _meta, [number]}) when is_number(number), do: -number
   defp literal_number(other), do: other
 
-  defp parse_spec(_type, {qualifiers, term}), do: {qualifiers, term, []}
+  defp parse_spec(_type, {qualifiers, term}), do: {qualifiers, unpin(term), []}
 
   defp parse_spec(type, {:{}, _meta, [qualifiers, term, branch_opts]}) do
     raise_if(
@@ -292,7 +293,7 @@ defmodule Torus.Search.Hybrid do
       "The options of the `#{type}` hybrid branch must be a compile-time keyword list."
     )
 
-    {qualifiers, term, branch_opts}
+    {qualifiers, unpin(term), unpin_options(branch_opts)}
   end
 
   defp parse_spec(type, _spec) do
