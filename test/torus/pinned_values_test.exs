@@ -89,6 +89,27 @@ defmodule Torus.PinnedValuesTest do
     )
   end
 
+  test "a runtime bm25 score_threshold compiles without type warnings" do
+    {_result, diagnostics} =
+      Code.with_diagnostics(fn ->
+        Code.compile_string("""
+        defmodule Torus.PinnedValuesTest.RuntimeThreshold do
+          import Ecto.Query
+          import Torus
+
+          def query(term) do
+            cutoff = -1.0
+
+            TorusTest.Post
+            |> Torus.bm25([p], p.body, ^term, index_name: "posts_body_idx", score_threshold: ^cutoff)
+          end
+        end
+        """)
+      end)
+
+    assert [] = Enum.filter(diagnostics, &(&1.message =~ "cutoff"))
+  end
+
   describe "semantic/5 - pre_filter" do
     @no_cutoff :none
 
