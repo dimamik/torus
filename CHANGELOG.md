@@ -1,20 +1,41 @@
-# Unreleased
+# v0.7.1
+
+## New 🔥
+
+**Index-backed hybrid branches**: with the new `exact: false` option, `semantic` and `bm25` branches in `Torus.hybrid/4` can read their top rows straight from an HNSW, IVFFlat or BM25 index:
+
+```elixir
+Post
+|> Torus.hybrid([p], [
+     full_text: {[p.title, p.body], "magic school"},
+     semantic: {p.embedding, search_vector, exact: false}
+   ], limit: 10)
+|> Repo.all()
+```
+
+That's much faster on large tables, but approximate. A branch can miss some of its true top rows. It can also return fewer rows than its `:limit` when the base query filters rows, or when the `:limit` is above `hnsw.ef_search` (40 by default). See [Index-backed branches](guides/hybrid_search.md#index-backed-branches) before turning it on.
+
+The default is `exact: true`, which scores every row. Only `bm25` branches with `pre_filter: true` or a `score_threshold` can use the BM25 index by default.
+
+**Pinned values**: search terms and runtime options in every Torus macro can now be pinned, as in any Ecto query: `Torus.full_text([p], [p.title], ^term)`. Before, `^term` didn't compile. Plain `term` still works.
 
 ## Improvements
 
-- Search terms and runtime options in every Torus macro can now be pinned, as in any Ecto query: `Torus.full_text([p], [p.title], ^term)` does the same as passing `term`. Before, only plain values compiled.
-- New `:exact` option for `Torus.hybrid/4` branches. With `exact: false`, `semantic` and `bm25` branches can read their top rows from an HNSW, IVFFlat or BM25 index. That's much faster on large tables, but approximate: a branch can miss some of its true top rows, and can return fewer rows than its `:limit` when the base query filters rows or the `:limit` is above `hnsw.ef_search` (40 by default). See [Index-backed branches](guides/hybrid_search.md#index-backed-branches).
-- `Torus.hybrid/4` now applies each branch's `:limit` before ranking, so exact branches sort only their top rows instead of ranking the whole table. Results are unchanged unless the base query uses `distinct`, which now applies before each branch's `:limit`.
-- `semantic` branches in `Torus.hybrid/4` now accept a runtime `:pre_filter`, as `pre_filter: cutoff` or `pre_filter: ^cutoff`.
+- `semantic` branches in `Torus.hybrid/4` are now exact by default, and so are `bm25` branches without `pre_filter: true` or a `score_threshold`. If a hybrid search gets slower after upgrading, add `exact: false` to its `semantic` branches and `pre_filter: true` to its `bm25` branches. Before, Postgres 17 and newer could read both from an index, depending on your settings and table size. That was faster, but could miss some of the best rows.
+- Exact branches in `Torus.hybrid/4` still score every row, but now sort only their top `:limit` rows. Before, they ranked the whole table, which was slower on large tables.
+- `Torus.hybrid/4` now applies the base query's `distinct` before ranking each branch. Before, duplicate rows used up ranks and, with `distinct: true`, places in the branch's `:limit`.
+- `Torus.semantic/5` and `semantic` branches in `Torus.hybrid/4` now accept a runtime `:pre_filter`, as `pre_filter: cutoff` or `pre_filter: ^cutoff`. Before, it had to be a literal. Hybrid branches also accept integers now, not only floats.
 
 ## Fixes
 
-- `Torus.bm25/5` with a runtime `:score_threshold` no longer makes Elixir's type checker warn in your code.
-- `Torus.semantic/5` now applies an integer `:pre_filter` instead of silently ignoring it, and accepts a runtime value. A `:pre_filter` that is neither a number nor `:none`, such as `nil` or `true`, now raises instead of being ignored.
-- `Torus.QueryInspector.substituted_sql/3` and `tap_substituted_sql/3` no longer crash on queries with a `Pgvector`, such as hybrid queries with a `semantic` branch, and no longer produce broken or wrong SQL when a string parameter contains a single quote or a placeholder like `$1`.
-- `similarity` and `bm25` branches in `Torus.hybrid/4` now skip rows where every searched column is `NULL`, like `semantic` branches do for `NULL` embeddings. Before, those rows could still earn a score.
-- `Torus.full_text/5` (and `full_text` hybrid branches) over several columns no longer gives a `NULL` rank to a row where one column is `NULL`. Such a row used to sort after every other match, even when it matched in its most important column.
+Results can change where these fixes apply: hybrid and multi-column `full_text/5` searches over `NULL` values, and `semantic/5` with an integer `:pre_filter`.
+
+- `Torus.semantic/5` no longer silently ignores a `:pre_filter` that isn't a float. Integers now filter like floats, and an invalid value such as `nil` raises a clear error. To skip the filter, leave the option out or pass `:none`.
 - `semantic` branches in `Torus.hybrid/4` now skip rows with `NULL` embeddings. Before, those rows could still earn a semantic score. Hybrid searches may return fewer rows or rank them differently if some embeddings are missing.
+- `similarity` and `bm25` branches in `Torus.hybrid/4` now skip rows where every searched column is `NULL`, like `semantic` branches do for `NULL` embeddings. Before, those rows could still earn a score.
+- `Torus.full_text/5` (and `full_text` hybrid branches) over several columns no longer gives a `NULL` rank to a row where one column is `NULL`. Such a row used to sort after every other match, even when it matched in its most important column. With `filter_type: :none`, a row whose columns are all `NULL` now ranks 0, like any other row without a match.
+- `Torus.QueryInspector.substituted_sql/3` and `tap_substituted_sql/3` no longer crash on queries with a `Pgvector`, such as hybrid queries with a `semantic` branch, and no longer produce broken or wrong SQL when a string parameter contains a single quote or a placeholder like `$1`.
+- `Torus.bm25/5` with a runtime `:score_threshold` no longer makes Elixir's type checker warn in your code.
 
 # v0.7.0
 
