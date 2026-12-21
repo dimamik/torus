@@ -52,6 +52,9 @@ defmodule Torus.Search.Common do
   # A row whose searched columns are all NULL has nothing to compare, so hybrid
   # branches filter it out instead of ranking it with a NULL or zero score.
   def any_present_filter(bindings, qualifiers) do
+    # Without this, the quoted `dynamic` would need the caller to import it
+    import Ecto.Query, only: [dynamic: 2], warn: false
+
     any_present =
       qualifiers
       |> List.wrap()

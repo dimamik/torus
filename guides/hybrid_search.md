@@ -46,7 +46,7 @@ Each branch accepts its search type's own options (except `:order`, `:score_key`
 - `:weight` - multiplier for the branch's contribution (default `1.0`)
 - `:limit` - how many top rows the branch contributes (default `20`)
 - `:highlight` - a keyword list of result keys to columns to highlight the branch's term matches in, e.g. `highlight: [title: p.title]` (not supported in `:semantic` branches, see [`highlight/3`](https://hexdocs.pm/torus/Torus.html#highlight/3))
-- `:exact` - set it to `false` to let `semantic` and `bm25` branches read their top rows from an HNSW, IVFFlat or BM25 index. Faster on large tables, but approximate - see [Index-backed branches](#index-backed-branches) (default `true`)
+- `:exact` - set it to `false` to let `semantic` and `bm25` branches read their top rows from an HNSW, IVFFlat or BM25 index. Faster on large tables, but approximate. Defaults to `true`, except for `bm25` branches with `pre_filter: true` or a `score_threshold` - see [Index-backed branches](#index-backed-branches)
 
 An empty search term contributes no rows to the fusion: `full_text` branches default `empty_return` to `false`, and `similarity`/`bm25` branches filter empty terms out.
 
@@ -96,7 +96,7 @@ Each branch is an independent subquery, so index each one exactly as you would t
 - `full_text` - GIN index on the tsvector (see `Torus.full_text/5` docs)
 - `similarity` - GIN index with `gin_trgm_ops` (see `Torus.similarity/5` docs)
 - `semantic` - HNSW or IVFFlat index on the vector column, used only with `exact: false` (see `Torus.semantic/5` docs)
-- `bm25` - BM25 index (see `Torus.bm25/5` docs), used for top rows only with `exact: false`
+- `bm25` - BM25 index (see `Torus.bm25/5` docs), used for top rows with `pre_filter: true`, a `score_threshold` or `exact: false`
 
 A branch without a filter ranks every row the base query allows. `similarity` and `semantic` branches don't drop weak matches by default - on large tables either pre-filter the base query or use the branch's `pre_filter` option. For `semantic`, `pre_filter` keeps only vectors closer than the given distance, and can be set at runtime with `pre_filter: cutoff` or `pre_filter: ^cutoff`.
 
@@ -104,7 +104,7 @@ A branch without a filter ranks every row the base query allows. `similarity` an
 
 ### Index-backed branches
 
-By default every branch is exact: Postgres scores each row the base query allows and keeps the branch's best `:limit` rows. With `exact: false`, `semantic` and `bm25` branches can read their top rows straight from an HNSW, IVFFlat or BM25 index instead, which is much faster on large tables:
+By default every branch is exact, apart from the `bm25` branches described at the end of this section: Postgres scores each row the base query allows and keeps the branch's best `:limit` rows. With `exact: false`, `semantic` and `bm25` branches can read their top rows straight from an HNSW, IVFFlat or BM25 index instead, which is much faster on large tables:
 
 ```elixir
 Post
@@ -127,6 +127,8 @@ end)
 ```
 
 For IVFFlat, use `SET LOCAL ivfflat.iterative_scan = relaxed_order`. Very selective filters can still return fewer rows, because the scan stops at `hnsw.max_scan_tuples` (20,000 by default) or `ivfflat.max_probes`. On older versions raise `hnsw.ef_search` or `ivfflat.probes`, and for columns you always filter by, consider a [partial index or partitioning](https://github.com/pgvector/pgvector#filtering).
+
+`bm25` branches with `pre_filter: true` or a `score_threshold` can read from the BM25 index by default. With pg_textsearch 0.5, that scan returns at most 1,000 rows (`pg_textsearch.default_limit`), and your `where` filters pick from those. So a branch comes back short when fewer rows than its `:limit` pass. It can also come back short because pg_textsearch 0.5 sometimes reuses a smaller limit from an earlier query on the same connection, or from another `bm25` branch. To score every row and avoid both, pass `exact: true`.
 
 ### Inspecting the query
 
