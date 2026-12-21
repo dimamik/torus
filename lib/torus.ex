@@ -688,6 +688,7 @@ defmodule Torus do
   An empty search term contributes no rows to the fusion: `full_text` branches default `empty_return` to `false`, and
   `similarity`/`bm25` branches filter empty terms out.
 
+  `similarity` and `bm25` branches skip rows where every searched column is `NULL`.
   `semantic` branches skip rows with a `NULL` embedding. Their `:pre_filter` can be any
   number, including a runtime value (`pre_filter: cutoff` or `pre_filter: ^cutoff`).
 

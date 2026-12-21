@@ -99,7 +99,9 @@ defmodule Torus.Search.Similarity do
         []
       end
 
-    filters = [non_empty_term_filter(term) | pre_filter_filters]
+    filters =
+      [non_empty_term_filter(term), any_present_filter(bindings, qualifiers)] ++
+        pre_filter_filters
 
     rank =
       quote do

@@ -172,7 +172,9 @@ defmodule Torus.Search.BM25 do
       end
 
     # An empty term must contribute no rows to the fusion - see non_empty_term_filter
-    filters = [non_empty_term_filter(term) | pre_filter_filters ++ threshold_filters]
+    filters =
+      [non_empty_term_filter(term), any_present_filter(bindings, qualifier)] ++
+        pre_filter_filters ++ threshold_filters
 
     {filters, :asc, rank, []}
   end

@@ -49,6 +49,22 @@ defmodule Torus.Search.Common do
     end
   end
 
+  # A row whose searched columns are all NULL has nothing to compare, so hybrid
+  # branches filter it out instead of ranking it with a NULL or zero score.
+  def any_present_filter(bindings, qualifiers) do
+    any_present =
+      qualifiers
+      |> List.wrap()
+      |> Enum.map(fn qualifier -> quote do: not is_nil(unquote(qualifier)) end)
+      |> Enum.reduce(fn present, any_present ->
+        quote do: unquote(any_present) or unquote(present)
+      end)
+
+    quote do
+      dynamic([unquote_splicing(bindings)], unquote(any_present))
+    end
+  end
+
   @doc false
   def apply_case(query, case_condition, query_fun) do
     query_fun.(case_condition, query)
