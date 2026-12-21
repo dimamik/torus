@@ -54,7 +54,7 @@ defmodule Torus.FullTextTest do
       insert_post!(body: "hogwarts magic is in our hearts")
 
       sql =
-        "SELECT p0.\"title\" FROM \"posts\" AS p0 WHERE (CASE\n    WHEN trim(websearch_to_tsquery('english', 'magic')::text) = '' THEN TRUE\n    ELSE to_tsvector('english', p0.\"body\") @@ (websearch_to_tsquery('english', 'magic')::text || ':*')::tsquery\nEND\n OR (CASE\n    WHEN trim(websearch_to_tsquery('english', 'magic')::text) = '' THEN TRUE\n    ELSE to_tsvector('english', p0.\"title\") @@ (websearch_to_tsquery('english', 'magic')::text || ':*')::tsquery\nEND\n OR 'false')) ORDER BY (CASE\n    WHEN trim(websearch_to_tsquery('english', 'magic')::text) = '' THEN 1\n    ELSE ts_rank_cd(setweight(to_tsvector('english', p0.\"title\"), 'A') || setweight(to_tsvector('english', p0.\"body\"), 'B'), (websearch_to_tsquery('english', 'magic')::text || ':*')::tsquery, 4)\nEND) DESC NULLS LAST\n"
+        "SELECT p0.\"title\" FROM \"posts\" AS p0 WHERE (CASE\n    WHEN trim(websearch_to_tsquery('english', 'magic')::text) = '' THEN TRUE\n    ELSE to_tsvector('english', p0.\"body\") @@ (websearch_to_tsquery('english', 'magic')::text || ':*')::tsquery\nEND\n OR (CASE\n    WHEN trim(websearch_to_tsquery('english', 'magic')::text) = '' THEN TRUE\n    ELSE to_tsvector('english', p0.\"title\") @@ (websearch_to_tsquery('english', 'magic')::text || ':*')::tsquery\nEND\n OR 'false')) ORDER BY (CASE\n    WHEN trim(websearch_to_tsquery('english', 'magic')::text) = '' THEN 1\n    ELSE ts_rank_cd(setweight(COALESCE(to_tsvector('english', p0.\"title\"), ''), 'A') || setweight(COALESCE(to_tsvector('english', p0.\"body\"), ''), 'B'), (websearch_to_tsquery('english', 'magic')::text || ':*')::tsquery, 4)\nEND) DESC NULLS LAST\n"
 
       assert ^sql =
                Post
@@ -81,7 +81,7 @@ defmodule Torus.FullTextTest do
       insert_post!(title: "Dumbledore!", body: "hogwarts magic is in our hearts")
 
       sql =
-        "SELECT p0.\"title\" FROM \"posts\" AS p0 WHERE (CASE\n    WHEN trim(websearch_to_tsquery('english', 'magic')::text) = '' THEN TRUE\n    ELSE setweight(to_tsvector('english', COALESCE(p0.\"title\", '')), 'A') || setweight(to_tsvector('english', COALESCE(p0.\"body\", '')), 'B') @@ (websearch_to_tsquery('english', 'magic')::text || ':*')::tsquery\nEND\n) ORDER BY (CASE\n    WHEN trim(websearch_to_tsquery('english', 'magic')::text) = '' THEN 1\n    ELSE ts_rank_cd(setweight(to_tsvector('english', COALESCE(p0.\"title\", '')), 'A') || setweight(to_tsvector('english', COALESCE(p0.\"body\", '')), 'B'), (websearch_to_tsquery('english', 'magic')::text || ':*')::tsquery, 4)\nEND) DESC NULLS LAST\n"
+        "SELECT p0.\"title\" FROM \"posts\" AS p0 WHERE (CASE\n    WHEN trim(websearch_to_tsquery('english', 'magic')::text) = '' THEN TRUE\n    ELSE setweight(to_tsvector('english', COALESCE(p0.\"title\", '')), 'A') || setweight(to_tsvector('english', COALESCE(p0.\"body\", '')), 'B') @@ (websearch_to_tsquery('english', 'magic')::text || ':*')::tsquery\nEND\n) ORDER BY (CASE\n    WHEN trim(websearch_to_tsquery('english', 'magic')::text) = '' THEN 1\n    ELSE ts_rank_cd(setweight(COALESCE(to_tsvector('english', p0.\"title\"), ''), 'A') || setweight(COALESCE(to_tsvector('english', p0.\"body\"), ''), 'B'), (websearch_to_tsquery('english', 'magic')::text || ':*')::tsquery, 4)\nEND) DESC NULLS LAST\n"
 
       assert ^sql =
                Post
@@ -109,7 +109,7 @@ defmodule Torus.FullTextTest do
       insert_post!(title: "Dumbledore!", body: "hogwarts magic is in our hearts")
 
       sql =
-        "SELECT p0.\"title\" FROM \"posts\" AS p0 ORDER BY (CASE\n    WHEN trim(websearch_to_tsquery('english', 'magic')::text) = '' THEN 1\n    ELSE ts_rank_cd(setweight(to_tsvector('english', p0.\"title\"), 'A') || setweight(to_tsvector('english', p0.\"body\"), 'B'), (websearch_to_tsquery('english', 'magic')::text || ':*')::tsquery, 4)\nEND) DESC NULLS LAST\n"
+        "SELECT p0.\"title\" FROM \"posts\" AS p0 ORDER BY (CASE\n    WHEN trim(websearch_to_tsquery('english', 'magic')::text) = '' THEN 1\n    ELSE ts_rank_cd(setweight(COALESCE(to_tsvector('english', p0.\"title\"), ''), 'A') || setweight(COALESCE(to_tsvector('english', p0.\"body\"), ''), 'B'), (websearch_to_tsquery('english', 'magic')::text || ':*')::tsquery, 4)\nEND) DESC NULLS LAST\n"
 
       assert ^sql =
                Post
@@ -117,21 +117,32 @@ defmodule Torus.FullTextTest do
                |> select([p], p.title)
                |> QueryInspector.substituted_sql()
 
-      # "magic is real" has a NULL body, so its rank is NULL and it sorts last
-      assert ["Dumbledore!", "magic is real"] =
+      # "magic is real" matches in its title; its NULL body must not push it last
+      assert ["magic is real", "Dumbledore!"] =
                Post
                |> Torus.full_text([p], [p.title, p.body], "magic", filter_type: :none)
+               |> select([p], p.title)
+               |> Repo.all()
+    end
+
+    test "ranks a jsonb column that can be NULL" do
+      insert_post!(title: "magic is real")
+      insert_post!(title: "Dumbledore!", body: "hogwarts magic is in our hearts")
+
+      assert ["magic is real", "Dumbledore!"] =
+               Post
+               |> Torus.full_text([p], [p.title, fragment("to_jsonb(?)", p.body)], "magic")
                |> select([p], p.title)
                |> Repo.all()
     end
   end
 
   describe "full_text/5 - order" do
-    test "order: :desc ranks rows with a NULL column after actual matches" do
-      insert_post!(title: "magic with null body")
-      insert_post!(title: "magic magic", body: "full of magic")
+    test "order: :desc ranks a row with a NULL column by its other columns" do
+      insert_post!(title: "magic magic")
+      insert_post!(title: "Dumbledore", body: "full of magic")
 
-      assert ["magic magic", "magic with null body"] =
+      assert ["magic magic", "Dumbledore"] =
                Post
                |> Torus.full_text([p], [p.title, p.body], "magic")
                |> select([p], p.title)
@@ -145,7 +156,7 @@ defmodule Torus.FullTextTest do
       insert_post!(title: "Dumbledore!", body: "hogwarts magic is in our hearts")
 
       sql =
-        "SELECT p0.\"title\" FROM \"posts\" AS p0 WHERE (CASE\n    WHEN trim(plainto_tsquery('danish', 'magic')::text) = '' THEN TRUE\n    ELSE setweight(to_tsvector('danish', COALESCE(p0.\"title\", '')), 'B') || setweight(to_tsvector('danish', COALESCE(p0.\"body\", '')), 'B') @@ (plainto_tsquery('danish', 'magic')::text || ':*')::tsquery\nEND\n) ORDER BY (CASE\n    WHEN trim(plainto_tsquery('danish', 'magic')::text) = '' THEN 1\n    ELSE ts_rank(setweight(to_tsvector('danish', COALESCE(p0.\"title\", '')), 'B') || setweight(to_tsvector('danish', COALESCE(p0.\"body\", '')), 'B'), (plainto_tsquery('danish', 'magic')::text || ':*')::tsquery, 12)\nEND) ASC\n"
+        "SELECT p0.\"title\" FROM \"posts\" AS p0 WHERE (CASE\n    WHEN trim(plainto_tsquery('danish', 'magic')::text) = '' THEN TRUE\n    ELSE setweight(to_tsvector('danish', COALESCE(p0.\"title\", '')), 'B') || setweight(to_tsvector('danish', COALESCE(p0.\"body\", '')), 'B') @@ (plainto_tsquery('danish', 'magic')::text || ':*')::tsquery\nEND\n) ORDER BY (CASE\n    WHEN trim(plainto_tsquery('danish', 'magic')::text) = '' THEN 1\n    ELSE ts_rank(setweight(COALESCE(to_tsvector('danish', p0.\"title\"), ''), 'B') || setweight(COALESCE(to_tsvector('danish', p0.\"body\"), ''), 'B'), (plainto_tsquery('danish', 'magic')::text || ':*')::tsquery, 12)\nEND) ASC\n"
 
       assert ^sql =
                Post
@@ -174,8 +185,9 @@ defmodule Torus.FullTextTest do
         author: author_b
       )
 
-      # "magic is real" has a NULL body, so its rank is NULL and it sorts last
-      assert ["Dumbledore!", "magic is real"] =
+      # Both rows match "magic" once at weight A, so they tie; a NULL body used to
+      # push "magic is real" last
+      assert ["magic is real", "Dumbledore!"] =
                Post
                |> join(:inner, [p], a in assoc(p, :author))
                |> Torus.full_text([p, a], [p.title, p.body, a.name], "magic",
@@ -187,11 +199,12 @@ defmodule Torus.FullTextTest do
                  rank_weights: [:A, :A, :B],
                  order: :desc
                )
+               |> order_by([p], p.id)
                |> select([p], p.title)
                |> Repo.all()
 
       sql =
-        "SELECT p0.\"title\" FROM \"posts\" AS p0 INNER JOIN \"authors\" AS a1 ON a1.\"id\" = p0.\"author_id\" WHERE (to_tsvector('english', a1.\"name\") @@ (phraseto_tsquery('english', 'magic'))::tsquery OR (to_tsvector('english', p0.\"body\") @@ (phraseto_tsquery('english', 'magic'))::tsquery OR (to_tsvector('english', p0.\"title\") @@ (phraseto_tsquery('english', 'magic'))::tsquery OR 'false'))) ORDER BY ts_rank_cd(setweight(to_tsvector('english', p0.\"title\"), 'A') || setweight(to_tsvector('english', p0.\"body\"), 'A') || setweight(to_tsvector('english', a1.\"name\"), 'B'), (phraseto_tsquery('english', 'magic'))::tsquery, 4) DESC NULLS LAST"
+        "SELECT p0.\"title\" FROM \"posts\" AS p0 INNER JOIN \"authors\" AS a1 ON a1.\"id\" = p0.\"author_id\" WHERE (to_tsvector('english', a1.\"name\") @@ (phraseto_tsquery('english', 'magic'))::tsquery OR (to_tsvector('english', p0.\"body\") @@ (phraseto_tsquery('english', 'magic'))::tsquery OR (to_tsvector('english', p0.\"title\") @@ (phraseto_tsquery('english', 'magic'))::tsquery OR 'false'))) ORDER BY ts_rank_cd(setweight(COALESCE(to_tsvector('english', p0.\"title\"), ''), 'A') || setweight(COALESCE(to_tsvector('english', p0.\"body\"), ''), 'A') || setweight(COALESCE(to_tsvector('english', a1.\"name\"), ''), 'B'), (phraseto_tsquery('english', 'magic'))::tsquery, 4) DESC NULLS LAST"
 
       assert ^sql =
                Post
@@ -237,7 +250,7 @@ defmodule Torus.FullTextTest do
                |> Repo.all()
 
       sql =
-        "SELECT p0.\"title\" FROM \"posts\" AS p0 INNER JOIN \"authors\" AS a1 ON a1.\"id\" = p0.\"author_id\" WHERE (setweight(to_tsvector('english', COALESCE(p0.\"title\", '')), 'A') || setweight(to_tsvector('english', COALESCE(p0.\"body\", '')), 'A') || setweight(to_tsvector('english', COALESCE(a1.\"name\", '')), 'B') @@ (phraseto_tsquery('english', 'magic'))::tsquery) ORDER BY ts_rank_cd(setweight(to_tsvector('english', COALESCE(p0.\"title\", '')), 'A') || setweight(to_tsvector('english', COALESCE(p0.\"body\", '')), 'A') || setweight(to_tsvector('english', COALESCE(a1.\"name\", '')), 'B'), (phraseto_tsquery('english', 'magic'))::tsquery, 4) DESC NULLS LAST"
+        "SELECT p0.\"title\" FROM \"posts\" AS p0 INNER JOIN \"authors\" AS a1 ON a1.\"id\" = p0.\"author_id\" WHERE (setweight(to_tsvector('english', COALESCE(p0.\"title\", '')), 'A') || setweight(to_tsvector('english', COALESCE(p0.\"body\", '')), 'A') || setweight(to_tsvector('english', COALESCE(a1.\"name\", '')), 'B') @@ (phraseto_tsquery('english', 'magic'))::tsquery) ORDER BY ts_rank_cd(setweight(COALESCE(to_tsvector('english', p0.\"title\"), ''), 'A') || setweight(COALESCE(to_tsvector('english', p0.\"body\"), ''), 'A') || setweight(COALESCE(to_tsvector('english', a1.\"name\"), ''), 'B'), (phraseto_tsquery('english', 'magic'))::tsquery, 4) DESC NULLS LAST"
 
       assert ^sql =
                Post
