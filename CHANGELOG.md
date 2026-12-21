@@ -3,6 +3,8 @@
 ## Improvements
 
 - Search terms and runtime options in every Torus macro can now be pinned, as in any Ecto query: `Torus.full_text([p], [p.title], ^term)` does the same as passing `term`. Before, only plain values compiled.
+- New `:exact` option for `Torus.hybrid/4` branches. With `exact: false`, `semantic` and `bm25` branches can read their top rows from an HNSW, IVFFlat or BM25 index. That's much faster on large tables, but approximate: a branch can miss some of its true top rows, and can return fewer rows than its `:limit` when the base query filters rows or the `:limit` is above `hnsw.ef_search` (40 by default). See [Index-backed branches](guides/hybrid_search.md#index-backed-branches).
+- `Torus.hybrid/4` now applies each branch's `:limit` before ranking, so exact branches sort only their top rows instead of ranking the whole table. Results are unchanged unless the base query uses `distinct`, which now applies before each branch's `:limit`.
 - `semantic` branches in `Torus.hybrid/4` now accept a runtime `:pre_filter`, as `pre_filter: cutoff` or `pre_filter: ^cutoff`.
 
 ## Fixes

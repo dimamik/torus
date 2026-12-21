@@ -686,6 +686,13 @@ defmodule Torus do
     * `:highlight` - a keyword list of result keys to columns to highlight this
     branch's term matches in, e.g. `highlight: [title: p.title]`. Not supported in
     `:semantic` branches. See `highlight/3`.
+    * `:exact` - `false` lets `semantic` and `bm25` branches read their top rows from
+    an HNSW, IVFFlat or BM25 index. Faster on large tables, but approximate: the
+    branch can miss some of its true top rows, and can return far fewer rows than its
+    `:limit` when the base query filters rows or the `:limit` is above
+    `hnsw.ef_search` (40 by default). See
+    "Index-backed branches" in the [Hybrid search guide](hybrid_search.html). Defaults
+    to `true`.
 
   An empty search term contributes no rows to the fusion: `full_text` branches default `empty_return` to `false`, and
   `similarity`/`bm25` branches filter empty terms out.
@@ -746,7 +753,8 @@ defmodule Torus do
 
   - Each branch is a separate subquery, so index each branch's search the same way
   you would index the standalone search macro (GIN for full text and trigrams, HNSW /
-  IVFFlat for vectors, BM25 index for `bm25/5`).
+  IVFFlat for vectors, BM25 index for `bm25/5`). `semantic` and `bm25` branches read
+  their top rows from such an index only with `exact: false`.
   - Branch `:limit` caps how many rows each branch ranks and contributes - keep it
   close to your final `:limit` (2x is a good default) so branches stay top-k friendly.
   - A branch without a filter (for example `similarity` without `pre_filter: true`, or
