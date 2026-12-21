@@ -81,7 +81,7 @@ defmodule Torus.Search.BM25 do
             )
           )
         end)
-        |> apply_if(unquote(score_threshold) != nil, fn q ->
+        |> apply_if(unquote(__MODULE__).threshold?(unquote(score_threshold)), fn q ->
           where(
             q,
             [unquote_splicing(bindings)],
@@ -176,6 +176,9 @@ defmodule Torus.Search.BM25 do
 
     {filters, :asc, rank, []}
   end
+
+  # A remote call, so a runtime threshold doesn't trip the type checker in user code
+  def threshold?(score_threshold), do: score_threshold != nil
 
   # When index_name is provided, use to_bm25query(?, ?) for explicit index specification
   # Otherwise use bare string literal (?) to let PostgreSQL auto-detect the index

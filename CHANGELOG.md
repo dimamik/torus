@@ -2,10 +2,13 @@
 
 ## Improvements
 
+- Search terms and runtime options in every Torus macro can now be pinned, as in any Ecto query: `Torus.full_text([p], [p.title], ^term)` does the same as passing `term`. Before, only plain values compiled.
 - `semantic` branches in `Torus.hybrid/4` now accept a runtime `:pre_filter`, as `pre_filter: cutoff` or `pre_filter: ^cutoff`.
 
 ## Fixes
 
+- `Torus.bm25/5` with a runtime `:score_threshold` no longer makes Elixir's type checker warn in your code.
+- `Torus.semantic/5` now applies an integer `:pre_filter` instead of silently ignoring it, and accepts a runtime value. A `:pre_filter` that is neither a number nor `:none`, such as `nil` or `true`, now raises instead of being ignored.
 - `semantic` branches in `Torus.hybrid/4` now skip rows with `NULL` embeddings. Before, those rows could still earn a semantic score. Hybrid searches may return fewer rows or rank them differently if some embeddings are missing.
 
 # v0.7.0
