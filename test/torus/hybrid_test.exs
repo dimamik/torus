@@ -495,6 +495,86 @@ defmodule Torus.HybridTest do
 
       assert sql =~ ~r/ORDER BY "sort_value" DESC NULLS LAST, \w+\."id" LIMIT/
     end
+
+    # CI has no pg_textsearch, so the bm25 branches are checked by their SQL
+    test "a filtered bm25 branch can use its index by default, and ranks before its limit" do
+      queries = [
+        Torus.hybrid(Post, [p],
+          bm25: {p.body, "wand", index_name: "posts_body_idx", pre_filter: true}
+        ),
+        Torus.hybrid(Post, [p],
+          bm25: {p.body, "wand", index_name: "posts_body_idx", score_threshold: -1.0}
+        )
+      ]
+
+      for query <- queries do
+        sql = bm25_branch_sql(query)
+
+        refute sql =~ "+ 0"
+        assert sql =~ ~r/ORDER BY "sort_value", \w+\."id"\)/
+        assert sql =~ ~r/row_number\(\).* ORDER BY "rank" LIMIT \$/
+      end
+    end
+
+    test "a limit on the base query doesn't cut a filtered bm25 branch short" do
+      sql =
+        Post
+        |> limit(5)
+        |> Torus.hybrid([p],
+          bm25: {p.body, "wand", index_name: "posts_body_idx", pre_filter: true}
+        )
+        |> bm25_branch_sql()
+
+      assert sql =~ ~r/ORDER BY "sort_value", \w+\."id"\)/
+      assert sql =~ ~r/LIMIT 5$/
+    end
+
+    test "bm25 branches stay off their index without a filter or with exact: true" do
+      queries = [
+        Torus.hybrid(Post, [p], bm25: {p.body, "wand", index_name: "posts_body_idx"}),
+        Torus.hybrid(Post, [p],
+          bm25: {p.body, "wand", index_name: "posts_body_idx", pre_filter: true, exact: true}
+        )
+      ]
+
+      for query <- queries do
+        sql = bm25_branch_sql(query)
+
+        assert sql =~ "+ 0"
+        assert sql =~ ~r/ORDER BY "sort_value", \w+\."id" LIMIT \$/
+      end
+    end
+
+    test "exact: false lets a bm25 index scan stop at the branch's limit" do
+      sql =
+        bm25_branch_sql(
+          Torus.hybrid(Post, [p],
+            bm25: {p.body, "wand", index_name: "posts_body_idx", pre_filter: true, exact: false}
+          )
+        )
+
+      refute sql =~ "+ 0"
+      assert sql =~ ~s(ORDER BY "sort_value" LIMIT $)
+    end
+
+    defp bm25_branch_sql(query) do
+      {sql, _params} = Repo.to_sql(:all, select(query, [p], p.id))
+      sql
+    end
+  end
+
+  describe "hybrid/4 - caller imports" do
+    test "a semantic branch compiles when only from/2 is imported" do
+      code = """
+      import Ecto.Query, only: [from: 2]
+      import Torus
+
+      from(p in TorusTest.Post, where: p.id > 0)
+      |> hybrid([p], semantic: {p.embedding, Pgvector.new([1, 1, 1])})
+      """
+
+      assert {%Ecto.Query{}, _bindings} = Code.eval_string(code)
+    end
   end
 
   describe "hybrid/4 - errors" do

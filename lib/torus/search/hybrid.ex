@@ -57,20 +57,11 @@ defmodule Torus.Search.Hybrid do
 
     wrapped_branches =
       for branch <- branches do
-        top_rows = top_rows_ast(branch, bindings, source)
+        sorted_rows = sorted_rows_ast(branch, bindings, source)
 
-        quote do
-          from(top_row in subquery(unquote(top_rows)),
-            select: %{
-              id: top_row.id,
-              rank:
-                over(row_number(),
-                  order_by: [{unquote(branch.direction), top_row.sort_value}, {:asc, top_row.id}]
-                ),
-              weight: type(^unquote(branch.weight), :float)
-            }
-          )
-        end
+        if branch.rank_before_limit,
+          do: rank_then_limit_ast(sorted_rows, branch),
+          else: limit_then_rank_ast(sorted_rows, branch)
       end
 
     unioned =
@@ -115,6 +106,7 @@ defmodule Torus.Search.Hybrid do
           torus_hybrid_source_query
           |> Ecto.Query.exclude(:select)
           |> Ecto.Query.exclude(:preload)
+          |> Ecto.Query.exclude(:limit)
           |> Ecto.Query.exclude(:offset)
 
         torus_hybrid_source_query
@@ -188,7 +180,14 @@ defmodule Torus.Search.Hybrid do
     {weight, branch_opts} = Keyword.pop(branch_opts, :weight, 1.0)
     {branch_limit, branch_opts} = Keyword.pop(branch_opts, :limit, 20)
     {highlight, branch_opts} = Keyword.pop(branch_opts, :highlight)
-    {exact, branch_opts} = Keyword.pop(branch_opts, :exact, true)
+
+    raise_if(
+      not is_boolean(Keyword.get(branch_opts, :exact, true)),
+      "The `exact` option of a hybrid branch must be `true` or `false`."
+    )
+
+    {exact, branch_opts} = Keyword.pop(branch_opts, :exact)
+    rank_before_limit = is_nil(exact) and filtered_bm25?(type, branch_opts)
 
     for {option, explanation} <- @unsupported_branch_options do
       raise_if(
@@ -203,11 +202,6 @@ defmodule Torus.Search.Hybrid do
         "semantic matches aren't lexical, so there is nothing to highlight."
     )
 
-    raise_if(
-      not is_boolean(exact),
-      "The `exact` option of a hybrid branch must be `true` or `false`."
-    )
-
     validate_weight!(weight)
     validate_limit!(branch_limit, "The `limit` of a hybrid branch")
 
@@ -216,7 +210,10 @@ defmodule Torus.Search.Hybrid do
     # Ordered index scans (HNSW, IVFFlat, BM25) apply `where` filters after they stop
     # reading, so a filtered branch can come back short. `+ 0` keeps Postgres from
     # matching the sort to such an index.
-    rank = if exact, do: quote(do: fragment("(?) + 0", unquote(rank))), else: rank
+    rank =
+      if exact == false or rank_before_limit,
+        do: rank,
+        else: quote(do: fragment("(?) + 0", unquote(rank)))
 
     %{
       filters: filters,
@@ -225,16 +222,72 @@ defmodule Torus.Search.Hybrid do
       preludes: preludes,
       weight: weight,
       limit: branch_limit,
-      # Before Postgres 17, an ordered index scan has to supply every sort key, so a
-      # branch that may read from one can't also break ties by primary key.
-      break_ties: exact or type not in @index_ordered_types,
+      # Before Postgres 17, an ordered index scan has to supply every sort key, so an
+      # `exact: false` branch can't also break ties by primary key.
+      break_ties: exact != false or type not in @index_ordered_types,
+      rank_before_limit: rank_before_limit,
       highlight: highlight && %{term: term, opts: Keyword.put(branch_opts, :highlight, highlight)}
     }
   end
 
+  defp filtered_bm25?(type, branch_opts) do
+    type == :bm25 and
+      (Keyword.get(branch_opts, :pre_filter) == true or
+         Keyword.get(branch_opts, :score_threshold) != nil)
+  end
+
   # The limit must apply before `row_number()`: a window function reads every row it
-  # ranks, so ranking in this query would stop Postgres from using a top-k index scan.
-  defp top_rows_ast(branch, bindings, source) do
+  # ranks, so ranking first would stop Postgres from using a top-k index scan.
+  defp limit_then_rank_ast(sorted_rows, branch) do
+    quote do
+      from(top_row in subquery(unquote(sorted_rows) |> limit(^unquote(branch.limit))),
+        select: %{
+          id: top_row.id,
+          rank:
+            over(row_number(),
+              order_by: [{unquote(branch.direction), top_row.sort_value}, {:asc, top_row.id}]
+            ),
+          weight: type(^unquote(branch.weight), :float)
+        }
+      )
+    end
+  end
+
+  # pg_textsearch 0.5 stops an index scan at the query's limit, before Postgres applies
+  # the `where` filters. Ranking first hides the limit from it, so the scan returns up to
+  # `pg_textsearch.default_limit` rows for the filters to pick from.
+  defp rank_then_limit_ast(sorted_rows, branch) do
+    quote do
+      from(
+        ranked_row in subquery(
+          from(sorted_row in subquery(unquote(sorted_rows)),
+            select: %{
+              id: sorted_row.id,
+              rank:
+                selected_as(
+                  over(row_number(),
+                    order_by: [
+                      {unquote(branch.direction), sorted_row.sort_value},
+                      {:asc, sorted_row.id}
+                    ]
+                  ),
+                  :rank
+                )
+            },
+            order_by: selected_as(:rank),
+            limit: ^unquote(branch.limit)
+          )
+        ),
+        select: %{
+          id: ranked_row.id,
+          rank: ranked_row.rank,
+          weight: type(^unquote(branch.weight), :float)
+        }
+      )
+    end
+  end
+
+  defp sorted_rows_ast(branch, bindings, source) do
     filtered =
       Enum.reduce(branch.filters, quote(do: torus_hybrid_branch_base), fn filter, acc ->
         quote do
@@ -257,7 +310,6 @@ defmodule Torus.Search.Hybrid do
         {unquote(branch.direction), selected_as(:sort_value)},
         unquote_splicing(tie_break)
       ])
-      |> limit(^unquote(branch.limit))
     end
   end
 

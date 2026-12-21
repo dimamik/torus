@@ -690,9 +690,11 @@ defmodule Torus do
     an HNSW, IVFFlat or BM25 index. Faster on large tables, but approximate: the
     branch can miss some of its true top rows, and can return far fewer rows than its
     `:limit` when the base query filters rows or the `:limit` is above
-    `hnsw.ef_search` (40 by default). See
-    "Index-backed branches" in the [Hybrid search guide](hybrid_search.html). Defaults
-    to `true`.
+    `hnsw.ef_search` (40 by default). `true` scores every row the base query allows.
+    It's the default, except for `bm25` branches with `pre_filter: true` or a
+    `:score_threshold`: they can read from the index too (up to 1000 rows with
+    pg_textsearch 0.5), and the base query's filters pick from those rows. See
+    "Index-backed branches" in the [Hybrid search guide](hybrid_search.html).
 
   An empty search term contributes no rows to the fusion: `full_text` branches default `empty_return` to `false`, and
   `similarity`/`bm25` branches filter empty terms out.
@@ -753,8 +755,8 @@ defmodule Torus do
 
   - Each branch is a separate subquery, so index each branch's search the same way
   you would index the standalone search macro (GIN for full text and trigrams, HNSW /
-  IVFFlat for vectors, BM25 index for `bm25/5`). `semantic` and `bm25` branches read
-  their top rows from such an index only with `exact: false`.
+  IVFFlat for vectors, BM25 index for `bm25/5`). `semantic` branches
+  read their top rows from such an index only with `exact: false`.
   - Branch `:limit` caps how many rows each branch ranks and contributes - keep it
   close to your final `:limit` (2x is a good default) so branches stay top-k friendly.
   - A branch without a filter (for example `similarity` without `pre_filter: true`, or

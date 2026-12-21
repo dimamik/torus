@@ -101,11 +101,6 @@ defmodule Torus.Search.Semantic do
         operator(unquote(qualifier), unquote(operator), ^unquote(vector_term))
       end
 
-    has_embedding =
-      quote do
-        dynamic([unquote_splicing(bindings)], not is_nil(unquote(qualifier)))
-      end
-
     distance_filters =
       if pre_filter != :none do
         [
@@ -135,7 +130,7 @@ defmodule Torus.Search.Semantic do
         end
       end
 
-    {[has_embedding | distance_filters], :asc, rank, [prelude]}
+    {[any_present_filter(bindings, qualifier) | distance_filters], :asc, rank, [prelude]}
   end
 
   # A literal that can't be a number fails at compile time; any other expression is
