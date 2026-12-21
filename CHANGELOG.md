@@ -9,6 +9,7 @@
 
 - `Torus.bm25/5` with a runtime `:score_threshold` no longer makes Elixir's type checker warn in your code.
 - `Torus.semantic/5` now applies an integer `:pre_filter` instead of silently ignoring it, and accepts a runtime value. A `:pre_filter` that is neither a number nor `:none`, such as `nil` or `true`, now raises instead of being ignored.
+- `Torus.QueryInspector.substituted_sql/3` and `tap_substituted_sql/3` no longer crash on queries with a `Pgvector`, such as hybrid queries with a `semantic` branch, and no longer produce broken or wrong SQL when a string parameter contains a single quote or a placeholder like `$1`.
 - `semantic` branches in `Torus.hybrid/4` now skip rows with `NULL` embeddings. Before, those rows could still earn a semantic score. Hybrid searches may return fewer rows or rank them differently if some embeddings are missing.
 
 # v0.7.0
